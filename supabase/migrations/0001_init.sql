@@ -98,22 +98,40 @@ create table campsites (
 );
 create index campsites_latlng on campsites (lat, lng);
 
--- 找出座標附近已知的營地（自動辨識用，預設 300 公尺）
-create function nearby_campsites(p_lat double precision, p_lng double precision, p_radius_m integer default 300)
-returns table (id uuid, name text, distance_m double precision)
+-- 營地座標固定：建立營地時定好，之後每筆紀錄都用營地的座標
+-- 營地彼此距離很近，所以不自動判斷，而是列出附近的營地讓使用者自己選
+
+create function distance_m(lat1 double precision, lng1 double precision, lat2 double precision, lng2 double precision)
+returns double precision language sql immutable as $$
+  select 6371000 * 2 * asin(sqrt(
+    power(sin(radians(lat2 - lat1) / 2), 2) +
+    cos(radians(lat1)) * cos(radians(lat2)) * power(sin(radians(lng2 - lng1) / 2), 2)
+  ));
+$$;
+
+-- 附近的營地（預設 3 公里內，最近的排前面）
+create function nearby_campsites(p_lat double precision, p_lng double precision, p_radius_m integer default 3000)
+returns table (id uuid, name text, county text, town text, distance_m double precision)
 language sql stable as $$
-  select c.id, c.name, d.distance_m
+  select c.id, c.name, c.county, c.town, distance_m(p_lat, p_lng, c.lat, c.lng) as d
   from campsites c
-  cross join lateral (
-    select 6371000 * 2 * asin(sqrt(
-      power(sin(radians(c.lat - p_lat) / 2), 2) +
-      cos(radians(p_lat)) * cos(radians(c.lat)) * power(sin(radians(c.lng - p_lng) / 2), 2)
-    )) as distance_m
-  ) d
-  where c.lat between p_lat - 0.01 and p_lat + 0.01
-    and c.lng between p_lng - 0.01 and p_lng + 0.01
-    and d.distance_m <= p_radius_m
-  order by d.distance_m;
+  where c.lat between p_lat - p_radius_m / 111000.0 and p_lat + p_radius_m / 111000.0
+    and c.lng between p_lng - p_radius_m / 100000.0 and p_lng + p_radius_m / 100000.0
+    and distance_m(p_lat, p_lng, c.lat, c.lng) <= p_radius_m
+  order by d
+  limit 20;
+$$;
+
+-- 用名稱搜尋營地（有位置時依距離排序）
+create function search_campsites(p_query text, p_lat double precision default null, p_lng double precision default null)
+returns table (id uuid, name text, county text, town text, distance_m double precision)
+language sql stable as $$
+  select c.id, c.name, c.county, c.town,
+         case when p_lat is not null then distance_m(p_lat, p_lng, c.lat, c.lng) end as d
+  from campsites c
+  where c.name ilike '%' || p_query || '%'
+  order by d nulls last, c.name
+  limit 20;
 $$;
 
 ------------------------------------------------------------

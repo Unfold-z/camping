@@ -1,13 +1,12 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { GeoJSON, MapContainer, Marker, TileLayer } from 'react-leaflet';
+import { MapContainer, Marker, TileLayer } from 'react-leaflet';
 import L from 'leaflet';
-import type { FeatureCollection } from 'geojson';
 import { listTrips, listWishlist } from '../lib/api';
 import { useCrew } from '../lib/session';
 import { useAsync } from '../lib/useAsync';
-import { loadCounties } from '../lib/counties';
-import { TAIWAN_COUNTY_COUNT, type CountyCollection } from '../domain/geo';
+import { TAIWAN_COUNTY_COUNT } from '../domain/geo';
+import { TAIWAN_COUNTIES } from '../domain/county';
 import type { Campsite, TripWithCampsite } from '../lib/types';
 
 // 國土測繪中心 通用版電子地圖（WMTS，z/y/x 順序）
@@ -33,11 +32,6 @@ export function MapPage() {
   const wish = useAsync(() => listWishlist(crew.id), [crew.id]);
   const [layer, setLayer] = useState<'sites' | 'counties'>('sites');
   const [selected, setSelected] = useState<SitePin | null>(null);
-  const [counties, setCounties] = useState<CountyCollection | null>(null);
-
-  useEffect(() => {
-    loadCounties().then(setCounties);
-  }, []);
 
   const pins = useMemo<SitePin[]>(() => {
     const map = new Map<string, SitePin>();
@@ -57,17 +51,6 @@ export function MapPage() {
     <div className="map-page">
       <MapContainer center={[23.75, 120.95]} zoom={8} zoomControl={false} style={{ background: '#DCE8D6' }}>
         <TileLayer url={NLSC_EMAP} attribution="© 內政部國土測繪中心" maxZoom={19} />
-
-        {layer === 'counties' && counties && (
-          <GeoJSON
-            key={[...visitedCounties].join(',')}
-            data={counties as unknown as FeatureCollection}
-            style={(f) => {
-              const on = visitedCounties.has(String(f?.properties?.COUNTYNAME ?? ''));
-              return { color: '#10261C', weight: 1, fillColor: on ? '#FFB224' : '#FFFFFF', fillOpacity: on ? 0.7 : 0.25 };
-            }}
-          />
-        )}
 
         {layer === 'sites' && pins.map((p) => (
           <Marker
@@ -95,8 +78,25 @@ export function MapPage() {
             <span className="chip float">{nights} 晚</span>
           </div>
         </div>
-        {layer === 'counties' && !counties && (
-          <div className="notice">還沒放縣市界資料（public/data/counties.geojson），說明見 README。</div>
+        {layer === 'counties' && (
+          <div className="card float">
+            <div className="between">
+              <strong>台灣制霸</strong>
+              <span className="small muted"><strong className="num" style={{ color: 'var(--green)', fontSize: 18 }}>{visitedCounties.size}</strong> / {TAIWAN_COUNTY_COUNT} 縣市</span>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gridAutoRows: 30, gap: 6 }}>
+              {TAIWAN_COUNTIES.map((c) => {
+                const on = visitedCounties.has(c.name);
+                return (
+                  <div key={c.code} style={{
+                    gridColumn: c.col, gridRow: c.row, borderRadius: 6, fontSize: 12,
+                    display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    background: on ? 'var(--sun)' : '#EBEFEA', color: on ? 'var(--ink)' : 'var(--muted)', fontWeight: on ? 700 : 400,
+                  }}>{c.short}</div>
+                );
+              })}
+            </div>
+          </div>
         )}
       </div>
 

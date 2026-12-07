@@ -1,12 +1,16 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { createCampsite, createTrip, listGear, nearbyCampsites, rateTrip, saveTripGear, uploadPhoto } from '../lib/api';
+import {
+  createCampsite, createTrip, getCampsite, listGear, nearbyCampsites, rateTrip, saveTripGear, searchCampsites, uploadPhoto,
+  type CampsiteHit,
+} from '../lib/api';
 import { useCrew } from '../lib/session';
-import { countyAt } from '../lib/counties';
+import { reverseAdminArea } from '../lib/counties';
 import { readPhotoMeta, summarizePhotos, toLocalDate, type PhotoMeta } from '../domain/photoMeta';
 import { fetchElevation, fetchTripWeather, type TripWeather } from '../domain/weather';
-import type { LatLng } from '../domain/geo';
-import type { Gear, WouldReturn } from '../lib/types';
+import { formatDistance, type LatLng } from '../domain/geo';
+import type { AdminArea } from '../domain/county';
+import type { Campsite, Gear, WouldReturn } from '../lib/types';
 import { Icon } from '../components/Icon';
 import { StarPicker } from '../components/StarPicker';
 
@@ -23,15 +27,22 @@ export function AddTripPage() {
   const navigate = useNavigate();
   const today = toLocalDate(new Date());
 
+  // 位置只用來「列出附近營地」和「建立新營地」；紀錄本身用營地的固定座標
   const [source, setSource] = useState<'here' | 'photos' | null>(null);
   const [position, setPosition] = useState<LatLng | null>(null);
+  const [photos, setPhotos] = useState<PhotoMeta[]>([]);
   const [startDate, setStartDate] = useState(today);
   const [endDate, setEndDate] = useState(addDays(today, 1));
-  const [photos, setPhotos] = useState<PhotoMeta[]>([]);
-  const [match, setMatch] = useState<{ id: string; name: string } | null>(null);
+
+  // 營地選擇
+  const [query, setQuery] = useState('');
+  const [hits, setHits] = useState<CampsiteHit[]>([]);
+  const [selected, setSelected] = useState<Campsite | null>(null);
+  const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState('');
-  const [county, setCounty] = useState<string | null>(null);
-  const [altitude, setAltitude] = useState<number | null>(null);
+  const [newArea, setNewArea] = useState<AdminArea>({ county: null, town: null });
+  const [newAltitude, setNewAltitude] = useState<number | null>(null);
+
   const [weather, setWeather] = useState<TripWeather | null>(null);
   const [score, setScore] = useState(0);
   const [tags, setTags] = useState<string[]>([]);
@@ -45,26 +56,37 @@ export function AddTripPage() {
     listGear(crew.id).then((g) => setGear(g.map((x) => ({ ...x, used: crew.gear_mode === 'all_by_default' }))));
   }, [crew.id, crew.gear_mode]);
 
-  // 有位置後：找已知營地、判斷縣市、查海拔
+  // 搜尋：有輸入就用名稱找，沒輸入就列附近的
   useEffect(() => {
-    if (!position) return;
-    nearbyCampsites(position.lat, position.lng).then((r) => setMatch(r[0] ?? null)).catch(() => setMatch(null));
-    countyAt(position).then(setCounty);
-    fetchElevation(position.lat, position.lng).then(setAltitude);
-  }, [position]);
+    const q = query.trim();
+    const timer = setTimeout(() => {
+      if (q) searchCampsites(q, position ?? undefined).then(setHits).catch(() => setHits([]));
+      else if (position) nearbyCampsites(position.lat, position.lng).then(setHits).catch(() => setHits([]));
+      else setHits([]);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [query, position]);
 
-  // 有位置與日期後：抓天氣
+  // 要建立新營地時：用 OSM 查縣市鄉鎮、查海拔（只查一次）
   useEffect(() => {
-    if (!position || !startDate || !endDate) return;
-    fetchTripWeather(position.lat, position.lng, startDate, endDate).then(setWeather);
-  }, [position, startDate, endDate]);
+    if (!creating || !position) return;
+    reverseAdminArea(position).then(setNewArea);
+    fetchElevation(position.lat, position.lng).then(setNewAltitude);
+  }, [creating, position]);
+
+  // 天氣用營地的固定座標
+  const weatherAt: LatLng | null = selected ?? (creating ? position : null);
+  useEffect(() => {
+    if (!weatherAt || !startDate || !endDate) return;
+    fetchTripWeather(weatherAt.lat, weatherAt.lng, startDate, endDate).then(setWeather);
+  }, [weatherAt?.lat, weatherAt?.lng, startDate, endDate]);
 
   const useHere = () => {
     setSource('here');
     setError(null);
     navigator.geolocation.getCurrentPosition(
       (p) => setPosition({ lat: p.coords.latitude, lng: p.coords.longitude }),
-      () => setError('拿不到定位，請確認瀏覽器有允許位置權限'),
+      () => setError('拿不到定位，可以直接用名稱搜尋營地'),
       { enableHighAccuracy: true, timeout: 15000 },
     );
   };
@@ -77,31 +99,34 @@ export function AddTripPage() {
     setPhotos(metas);
     const s = summarizePhotos(metas);
     if (s.position) setPosition(s.position);
-    else setError(`這 ${s.total} 張照片讀不到位置，改用「我在這裡」或之後在地圖上選`);
     if (s.startDate) setStartDate(s.startDate);
     if (s.endDate) setEndDate(s.endDate === s.startDate ? addDays(s.startDate, 1) : s.endDate);
   };
 
+  const choose = async (hit: CampsiteHit) => {
+    setCreating(false);
+    setSelected(await getCampsite(hit.id));
+  };
+
   const save = async () => {
-    if (!position) return setError('還沒有位置');
-    if (!match && !newName.trim()) return setError('第一次來這個營地，幫它取個名字');
+    if (!selected && !(creating && position && newName.trim())) return setError('請選擇營地，或新增一個');
     setError(null);
     try {
       setStatus('儲存營地…');
-      const campsiteId = match?.id ?? (await createCampsite({
-        name: newName.trim(), lat: position.lat, lng: position.lng, county, town: null, altitude_m: altitude, google_url: null,
-      })).id;
+      const campsite = selected ?? (await createCampsite({
+        name: newName.trim(), lat: position!.lat, lng: position!.lng,
+        county: newArea.county, town: newArea.town, altitude_m: newAltitude, google_url: null,
+      }));
 
       setStatus('儲存紀錄…');
       const trip = await createTrip({
-        crew_id: crew.id, campsite_id: campsiteId, start_date: startDate, end_date: endDate, fee: null,
+        crew_id: crew.id, campsite_id: campsite.id, start_date: startDate, end_date: endDate, fee: null,
         would_return: wouldReturn, tags, memory: memory.trim() || null,
         temp_min: weather?.temp_min ?? null, temp_max: weather?.temp_max ?? null,
         precip_mm: weather?.precip_mm ?? null, rain_on_leave: weather?.rain_on_leave ?? null,
       });
       if (score) await rateTrip(trip.id, score);
 
-      // 只存跟預設不同的
       const defaultUsed = crew.gear_mode === 'all_by_default';
       await saveTripGear(trip.id, gear.filter((g) => g.used !== defaultUsed).map((g) => ({ gear_id: g.id, used: g.used })));
 
@@ -118,6 +143,7 @@ export function AddTripPage() {
   };
 
   const toggle = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
+  const canSave = Boolean(selected || (creating && position && newName.trim()));
 
   return (
     <div className="screen">
@@ -130,31 +156,71 @@ export function AddTripPage() {
         <button className={`option ${source === 'here' ? 'on' : ''}`} onClick={useHere}>
           <Icon name="pin" color={source === 'here' ? '#FFB224' : 'currentColor'} />
           <strong>我在這裡</strong>
-          <span className="small" style={{ opacity: 0.8 }}>現場打卡用定位</span>
+          <span className="small" style={{ opacity: 0.8 }}>列出附近的營地</span>
         </button>
         <label className={`option ${source === 'photos' ? 'on' : ''}`} style={{ cursor: 'pointer' }}>
           <Icon name="photo" />
           <strong>從相簿選照片</strong>
-          <span className="small" style={{ opacity: 0.8 }}>讀位置跟日期</span>
+          <span className="small" style={{ opacity: 0.8 }}>帶入日期與位置</span>
           <input type="file" accept="image/*" multiple hidden onChange={(e) => pickPhotos(e.target.files)} />
         </label>
       </div>
 
-      {position && (
-        <div className="card">
-          <span className="small muted" style={{ fontWeight: 700 }}>自動帶入</span>
-          <div className="between small"><span className="muted">位置</span><span>{county ?? `${position.lat.toFixed(4)}, ${position.lng.toFixed(4)}`}{altitude != null ? `・${altitude}m` : ''}</span></div>
-          <div className="between small"><span className="muted">天氣</span><span>{weather?.temp_min != null ? `最低 ${Math.round(weather.temp_min)}°C・雨量 ${Math.round(weather.precip_mm ?? 0)}mm` : '查詢中…'}</span></div>
-          {photos.length > 0 && <div className="between small"><span className="muted">照片</span><span>{photos.length} 張</span></div>}
-          {match ? (
-            <div className="notice">認出來了：{match.name}</div>
-          ) : (
-            <label className="field">第一次來，營地叫什麼？
-              <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="例如：漠爾露營區" />
+      {/* 營地：使用者自己選或新增 */}
+      <div className="card">
+        <strong>哪個營地？</strong>
+        {selected ? (
+          <div className="between">
+            <div style={{ display: 'flex', flexDirection: 'column' }}>
+              <strong style={{ fontSize: 18 }}>{selected.name}</strong>
+              <span className="small muted">{[selected.county, selected.town].filter(Boolean).join(' ')}{selected.altitude_m != null ? `・${selected.altitude_m}m` : ''}</span>
+            </div>
+            <button className="chip" style={{ background: 'var(--bg)' }} onClick={() => setSelected(null)}>換一個</button>
+          </div>
+        ) : creating ? (
+          <>
+            <label className="field">營地名稱
+              <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="照營地官方名稱填，例如：漠爾露營區" autoFocus />
             </label>
-          )}
-        </div>
-      )}
+            {position ? (
+              <span className="small muted">
+                位置固定在{source === 'photos' ? '照片拍攝' : '目前'}的地點・{newArea.county ?? '查詢縣市中…'} {newArea.town ?? ''}{newAltitude != null ? `・${newAltitude}m` : ''}
+              </span>
+            ) : (
+              <div className="notice">新增營地需要位置，請先按「我在這裡」或選有定位的照片</div>
+            )}
+            <button className="chip" style={{ alignSelf: 'flex-start', background: 'var(--bg)' }} onClick={() => setCreating(false)}>返回搜尋</button>
+          </>
+        ) : (
+          <>
+            <label className="field">
+              <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="搜尋營地名稱" aria-label="搜尋營地名稱" />
+            </label>
+            {hits.length > 0 && (
+              <div className="list" style={{ padding: 0, background: 'transparent' }}>
+                {hits.map((h) => (
+                  <button key={h.id} className="list-row" style={{ width: '100%', border: 0, background: 'transparent', textAlign: 'left', padding: 0 }} onClick={() => choose(h)}>
+                    <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0 }}>
+                      <strong>{h.name}</strong>
+                      <span className="small muted">{[h.county, h.town].filter(Boolean).join(' ')}</span>
+                    </div>
+                    {h.distance_m != null && <span className="small muted num">{formatDistance(h.distance_m)}</span>}
+                  </button>
+                ))}
+              </div>
+            )}
+            {hits.length === 0 && (
+              <span className="small muted">{position || query ? '沒有找到符合的營地' : '按「我在這裡」列出附近營地，或直接搜尋名稱'}</span>
+            )}
+            <button className="btn ghost" style={{ border: '2px dashed var(--line)', height: 46 }} onClick={() => { setCreating(true); setNewName(query); }}>
+              <Icon name="plus" size={18} /> 找不到，新增營地
+            </button>
+          </>
+        )}
+        {weather?.temp_min != null && (
+          <span className="small muted">當時天氣：最低 {Math.round(weather.temp_min)}°C・雨量 {Math.round(weather.precip_mm ?? 0)}mm</span>
+        )}
+      </div>
 
       <div className="grid2">
         <label className="field">第一天<input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} /></label>
@@ -196,7 +262,7 @@ export function AddTripPage() {
       </label>
 
       {error && <div className="error">{error}</div>}
-      <button className="btn primary" disabled={!position || status !== null} onClick={save}>{status ?? '存起來'}</button>
+      <button className="btn primary" disabled={!canSave || status !== null} onClick={save}>{status ?? '存起來'}</button>
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { centroid, distanceM, findCounty, matchCampsite } from './geo';
+import { centroid, distanceM, formatDistance } from './geo';
+import { parseNominatimAddress, TAIWAN_COUNTIES } from './county';
 import { computeBadges, longestMonthStreak } from './badges';
 
 describe('geo', () => {
@@ -14,30 +15,35 @@ describe('geo', () => {
     expect(centroid([])).toBeNull();
   });
 
-  it('300 公尺內才算同一個營地', () => {
-    const sites = [{ id: 'a', lat: 24.0, lng: 121.0 }, { id: 'b', lat: 24.1, lng: 121.1 }];
-    expect(matchCampsite(sites, { lat: 24.001, lng: 121.001 })?.id).toBe('a'); // 約 150m
-    expect(matchCampsite(sites, { lat: 24.01, lng: 121.01 })).toBeNull(); // 約 1.5km
+  it('距離顯示', () => {
+    expect(formatDistance(350.4)).toBe('350 m');
+    expect(formatDistance(1234)).toBe('1.2 km');
+  });
+});
+
+describe('county（OSM 反查）', () => {
+  it('22 縣市代碼不重複', () => {
+    expect(TAIWAN_COUNTIES).toHaveLength(22);
+    expect(new Set(TAIWAN_COUNTIES.map((c) => c.code)).size).toBe(22);
   });
 
-  it('判斷點在哪個縣市（含挖洞）', () => {
-    const fc = {
-      features: [
-        {
-          properties: { COUNTYNAME: '方形縣' },
-          geometry: {
-            type: 'Polygon' as const,
-            coordinates: [
-              [[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]],
-              [[4, 4], [6, 4], [6, 6], [4, 6], [4, 4]],
-            ],
-          },
-        },
-      ],
-    };
-    expect(findCounty(fc, { lat: 2, lng: 2 })).toBe('方形縣');
-    expect(findCounty(fc, { lat: 5, lng: 5 })).toBeNull();
-    expect(findCounty(fc, { lat: 20, lng: 20 })).toBeNull();
+  it('優先用 ISO 代碼', () => {
+    expect(parseNominatimAddress({ village: '發祥村', town: '仁愛鄉', county: '南投縣', 'ISO3166-2-lvl4': 'TW-NAN', country: '臺灣' }))
+      .toEqual({ county: '南投縣', town: '仁愛鄉' });
+  });
+
+  it('直轄市與區', () => {
+    expect(parseNominatimAddress({ suburb: '和平區', city: '臺中市', 'ISO3166-2-lvl4': 'TW-TXG' }))
+      .toEqual({ county: '臺中市', town: '和平區' });
+  });
+
+  it('沒有 ISO 代碼時用名稱比對，台→臺', () => {
+    expect(parseNominatimAddress({ town: '尖石鄉', county: '新竹縣' })).toEqual({ county: '新竹縣', town: '尖石鄉' });
+    expect(parseNominatimAddress({ city: '台中市', suburb: '新社區' })).toEqual({ county: '臺中市', town: '新社區' });
+  });
+
+  it('不在台灣就回傳空值', () => {
+    expect(parseNominatimAddress({ city: '東京都', country: '日本' })).toEqual({ county: null, town: null });
   });
 });
 

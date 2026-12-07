@@ -21,10 +21,26 @@ export async function joinCrew(code: string): Promise<string> {
 }
 
 // ---- 營地 ----
-export async function nearbyCampsites(lat: number, lng: number, radius = 300) {
-  return must<{ id: string; name: string; distance_m: number }[]>(
-    await supabase.rpc('nearby_campsites', { p_lat: lat, p_lng: lng, p_radius_m: radius }),
-  );
+export interface CampsiteHit {
+  id: string;
+  name: string;
+  county: string | null;
+  town: string | null;
+  distance_m: number | null;
+}
+
+/** 附近 3 公里內的營地，給使用者自己選 */
+export async function nearbyCampsites(lat: number, lng: number, radius = 3000): Promise<CampsiteHit[]> {
+  return must(await supabase.rpc('nearby_campsites', { p_lat: lat, p_lng: lng, p_radius_m: radius }));
+}
+
+/** 用名稱搜尋營地 */
+export async function searchCampsites(q: string, at?: { lat: number; lng: number }): Promise<CampsiteHit[]> {
+  return must(await supabase.rpc('search_campsites', { p_query: q, p_lat: at?.lat ?? null, p_lng: at?.lng ?? null }));
+}
+
+export async function getCampsite(id: string): Promise<Campsite> {
+  return must(await supabase.from('campsites').select('*').eq('id', id).single());
 }
 
 export async function createCampsite(c: Omit<Campsite, 'id'>): Promise<Campsite> {

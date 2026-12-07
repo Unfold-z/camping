@@ -1,18 +1,19 @@
-import { findCounty, type CountyCollection, type LatLng } from '../domain/geo';
+import { parseNominatimAddress, type AdminArea } from '../domain/county';
+import type { LatLng } from '../domain/geo';
 
-// 縣市界放在 public/data/counties.geojson（說明見 README）
-let cache: Promise<CountyCollection | null> | null = null;
-
-export function loadCounties(): Promise<CountyCollection | null> {
-  if (!cache) {
-    cache = fetch(`${import.meta.env.BASE_URL}data/counties.geojson`)
-      .then((r) => (r.ok ? (r.json() as Promise<CountyCollection>) : null))
-      .catch(() => null);
+/**
+ * 用 OpenStreetMap 的 Nominatim 反查縣市、鄉鎮。
+ * 只在「新增營地」時呼叫一次（營地座標固定，之後不用再查），
+ * 符合 Nominatim 每秒最多 1 次、少量使用的規範。
+ */
+export async function reverseAdminArea(at: LatLng): Promise<AdminArea> {
+  try {
+    const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=14&lat=${at.lat}&lon=${at.lng}&accept-language=zh-TW`;
+    const res = await fetch(url);
+    if (!res.ok) return { county: null, town: null };
+    const json = (await res.json()) as { address?: Record<string, string> };
+    return json.address ? parseNominatimAddress(json.address) : { county: null, town: null };
+  } catch {
+    return { county: null, town: null };
   }
-  return cache;
-}
-
-export async function countyAt(at: LatLng): Promise<string | null> {
-  const fc = await loadCounties();
-  return fc ? findCounty(fc, at) : null;
 }
