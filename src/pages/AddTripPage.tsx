@@ -1,16 +1,17 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
-  createCampsite, createTrip, getCampsite, listGear, nearbyCampsites, rateTrip, saveTripGear, searchCampsites, uploadPhoto,
+  createCampsite, createTrip, getCampsite, listGear, listMembers, nearbyCampsites, rateTrip, saveTripGear, saveTripMembers,
+  searchCampsites, uploadPhoto,
   type CampsiteHit,
 } from '../lib/api';
-import { useCrew } from '../lib/session';
+import { useCrew, useSession } from '../lib/session';
 import { reverseAdminArea } from '../lib/counties';
 import { readPhotoMeta, summarizePhotos, toLocalDate, type PhotoMeta } from '../domain/photoMeta';
 import { fetchElevation, fetchTripWeather, type TripWeather } from '../domain/weather';
 import { formatDistance, type LatLng } from '../domain/geo';
 import type { AdminArea } from '../domain/county';
-import type { Campsite, Gear, WouldReturn } from '../lib/types';
+import type { Campsite, CrewMember, Gear, WouldReturn } from '../lib/types';
 import { Icon } from '../components/Icon';
 import { StarPicker } from '../components/StarPicker';
 
@@ -24,6 +25,8 @@ function addDays(date: string, n: number) {
 
 export function AddTripPage() {
   const crew = useCrew();
+  const { session } = useSession();
+  const me = session?.user.id ?? '';
   const navigate = useNavigate();
   const today = toLocalDate(new Date());
 
@@ -49,12 +52,23 @@ export function AddTripPage() {
   const [wouldReturn, setWouldReturn] = useState<WouldReturn | null>(null);
   const [memory, setMemory] = useState('');
   const [gear, setGear] = useState<(Gear & { used: boolean })[]>([]);
+  const [members, setMembers] = useState<CrewMember[]>([]);
+  const [attendees, setAttendees] = useState<string[]>([]);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     listGear(crew.id).then((g) => setGear(g.map((x) => ({ ...x, used: crew.gear_mode === 'all_by_default' }))));
+    // 預設全團都有來，朋友沒來就點掉
+    listMembers(crew.id).then((m) => {
+      setMembers(m);
+      setAttendees(m.map((x) => x.user_id));
+    });
   }, [crew.id, crew.gear_mode]);
+
+  // 只顯示有來的人的裝備
+  const tripGearList = gear.filter((g) => !g.owner_id || attendees.includes(g.owner_id));
+  const ownerName = (id: string | null) => members.find((m) => m.user_id === id)?.display_name;
 
   // 搜尋：有輸入就用名稱找，沒輸入就列附近的
   useEffect(() => {
@@ -125,10 +139,11 @@ export function AddTripPage() {
         temp_min: weather?.temp_min ?? null, temp_max: weather?.temp_max ?? null,
         precip_mm: weather?.precip_mm ?? null, rain_on_leave: weather?.rain_on_leave ?? null,
       });
+      await saveTripMembers(trip.id, attendees);
       if (score) await rateTrip(trip.id, score);
 
       const defaultUsed = crew.gear_mode === 'all_by_default';
-      await saveTripGear(trip.id, gear.filter((g) => g.used !== defaultUsed).map((g) => ({ gear_id: g.id, used: g.used })));
+      await saveTripGear(trip.id, tripGearList.filter((g) => g.used !== defaultUsed).map((g) => ({ gear_id: g.id, used: g.used })));
 
       for (let i = 0; i < photos.length; i++) {
         setStatus(`上傳照片 ${i + 1}/${photos.length}…`);
@@ -227,7 +242,19 @@ export function AddTripPage() {
         <label className="field">最後一天<input type="date" value={endDate} min={startDate} onChange={(e) => setEndDate(e.target.value)} /></label>
       </div>
 
-      <div className="field">我的評分・大家都送出前其他人看不到
+      {members.length > 1 && (
+        <div className="field">這次誰有來
+          <div className="chips">
+            {members.map((m) => (
+              <button key={m.user_id} type="button" className={`chip ${attendees.includes(m.user_id) ? 'on' : ''}`}
+                disabled={m.user_id === me}
+                onClick={() => setAttendees(toggle(attendees, m.user_id))}>{m.display_name}{m.user_id === me ? '（我）' : ''}</button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div className="field">我的評分・有來的人都送出前其他人看不到
         <StarPicker value={score} onChange={setScore} />
       </div>
 
@@ -245,13 +272,15 @@ export function AddTripPage() {
         </div>
       </div>
 
-      {gear.length > 0 && (
+      {tripGearList.length > 0 && (
         <div className="field">
           {crew.gear_mode === 'all_by_default' ? '用到的裝備（預設全帶，點掉沒用到的）' : '這次用到的裝備'}
           <div className="chips">
-            {gear.map((g) => (
+            {tripGearList.map((g) => (
               <button key={g.id} type="button" className={`chip ${g.used ? 'green' : 'off'}`}
-                onClick={() => setGear(gear.map((x) => (x.id === g.id ? { ...x, used: !x.used } : x)))}>{g.name}</button>
+                onClick={() => setGear(gear.map((x) => (x.id === g.id ? { ...x, used: !x.used } : x)))}>
+                {g.name}{members.length > 1 && g.owner_id !== me && ownerName(g.owner_id) ? `・${ownerName(g.owner_id)}` : ''}
+              </button>
             ))}
           </div>
         </div>

@@ -1,5 +1,5 @@
 import { Link, useParams } from 'react-router-dom';
-import { getTrip, listGear, listPhotos, rateTrip, tripGear, visibleRatings } from '../lib/api';
+import { getTrip, listGear, listMembers, listPhotos, rateTrip, tripGear, tripMembers, visibleRatings } from '../lib/api';
 import { useCrew, useSession } from '../lib/session';
 import { useAsync } from '../lib/useAsync';
 import { Icon } from '../components/Icon';
@@ -15,11 +15,19 @@ export function TripPage() {
   const photos = useAsync(() => listPhotos(id), [id]);
   const ratings = useAsync(() => visibleRatings(id), [id]);
   const gear = useAsync(async () => {
-    const [all, overrides] = await Promise.all([listGear(crew.id), tripGear(id)]);
+    const [all, overrides, came] = await Promise.all([listGear(crew.id), tripGear(id), tripMembers(id)]);
     const used = new Map(overrides.map((o) => [o.gear_id, o.used]));
     const defaultUsed = crew.gear_mode === 'all_by_default';
-    return all.map((g) => ({ ...g, used: used.get(g.id) ?? defaultUsed }));
+    // 只列有來的人的裝備（沒記錄參加者的舊資料＝全團）
+    return all
+      .filter((g) => came.length === 0 || !g.owner_id || came.includes(g.owner_id))
+      .map((g) => ({ ...g, used: used.get(g.id) ?? defaultUsed }));
   }, [id, crew.id, crew.gear_mode]);
+
+  const people = useAsync(async () => {
+    const [all, came] = await Promise.all([listMembers(crew.id), tripMembers(id)]);
+    return came.length ? all.filter((m) => came.includes(m.user_id)) : all;
+  }, [id, crew.id]);
 
   if (trip.error) return <div className="screen"><div className="error">{trip.error}</div></div>;
   if (!trip.data) return <div className="screen muted">載入中…</div>;
@@ -54,10 +62,14 @@ export function TripPage() {
           <div className="stat" style={{ background: 'var(--green-soft)' }}><span className="label" style={{ color: 'var(--green)' }}>海拔</span><span className="value">{t.campsite.altitude_m != null ? `${t.campsite.altitude_m}m` : '–'}</span></div>
         </div>
 
+        {people.data && people.data.length > 1 && (
+          <div className="chips">{people.data.map((m) => <span key={m.user_id} className="chip">{m.display_name}</span>)}</div>
+        )}
+
         <div className="card">
           <div className="between">
-            <strong>團員盲評</strong>
-            <span className="small muted">{revealed ? '已揭曉' : '大家都送出後揭曉'}</span>
+            <strong>盲評</strong>
+            <span className="small muted">{revealed ? '已揭曉' : '有來的人都送出後揭曉'}</span>
           </div>
           {!mine && (
             <>

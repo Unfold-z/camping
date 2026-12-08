@@ -1,6 +1,6 @@
 // 所有 Supabase 存取集中在這裡，畫面只呼叫這些函式
 import { supabase } from './supabase';
-import type { Campsite, Crew, Gear, GearUsage, TripPhoto, TripWithCampsite, VisibleRating, WishlistItem, WouldReturn } from './types';
+import type { Campsite, Crew, CrewMember, Gear, GearUsage, TripPhoto, TripWithCampsite, VisibleRating, WishlistItem, WouldReturn } from './types';
 
 function must<T>(res: { data: T | null; error: { message: string } | null }): T {
   if (res.error) throw new Error(res.error.message);
@@ -18,6 +18,14 @@ export async function createCrew(name: string): Promise<Crew> {
 
 export async function joinCrew(code: string): Promise<string> {
   return must(await supabase.rpc('join_crew', { p_code: code.trim() }));
+}
+
+export async function listMembers(crewId: string): Promise<CrewMember[]> {
+  // profile 是多對一關聯，實際回傳物件（型別推斷成陣列，所以轉型）
+  const rows = must(
+    await supabase.from('crew_members').select('user_id, profile:profiles(display_name)').eq('crew_id', crewId).order('joined_at'),
+  ) as unknown as { user_id: string; profile: { display_name: string } | null }[];
+  return rows.map((r) => ({ user_id: r.user_id, display_name: r.profile?.display_name ?? '團員' }));
 }
 
 // ---- 營地 ----
@@ -83,6 +91,16 @@ export async function rateTrip(tripId: string, score: number) {
 
 export async function visibleRatings(tripId: string): Promise<VisibleRating[]> {
   return must(await supabase.rpc('trip_ratings_visible', { p_trip: tripId }));
+}
+
+/** 這次誰有來；沒有記錄的舊資料視為全團都有來 */
+export async function tripMembers(tripId: string): Promise<string[]> {
+  const rows = must<{ user_id: string }[]>(await supabase.from('trip_members').select('user_id').eq('trip_id', tripId));
+  return rows.map((r) => r.user_id);
+}
+
+export async function saveTripMembers(tripId: string, userIds: string[]) {
+  must(await supabase.from('trip_members').insert(userIds.map((user_id) => ({ trip_id: tripId, user_id }))));
 }
 
 // ---- 照片 ----

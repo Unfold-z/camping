@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { createGear, listGearUsage } from '../lib/api';
-import { useCrew } from '../lib/session';
+import { useCrew, useSession } from '../lib/session';
 import { useAsync } from '../lib/useAsync';
 import type { GearUsage } from '../lib/types';
 import { Icon } from '../components/Icon';
 
 type Filter = 'all' | 'common' | 'idle' | 'sold';
+type Owner = 'mine' | 'everyone';
 const IDLE_DAYS = 180;
 
 function daysSince(date: string | null) {
@@ -19,8 +20,13 @@ function isIdle(g: GearUsage) {
 
 export function GearPage() {
   const crew = useCrew();
-  const { data, error, reload } = useAsync(() => listGearUsage(crew.id), [crew.id]);
+  const { session } = useSession();
+  const me = session?.user.id;
+  const { data: rows, error, reload } = useAsync(() => listGearUsage(crew.id), [crew.id]);
   const [filter, setFilter] = useState<Filter>('all');
+  const [owner, setOwner] = useState<Owner>('mine');
+  const owners = new Set((rows ?? []).map((g) => g.owner_id));
+  const data = rows?.filter((g) => owner === 'everyone' || g.owner_id === me) ?? null;
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState({ name: '', category: '', price: '', purchase_date: '' });
 
@@ -66,6 +72,13 @@ export function GearPage() {
         </div>
       )}
 
+      {owners.size > 1 && (
+        <div className="segment" style={{ alignSelf: 'flex-start' }}>
+          <button className={owner === 'mine' ? 'on' : ''} onClick={() => setOwner('mine')}>我的</button>
+          <button className={owner === 'everyone' ? 'on' : ''} onClick={() => setOwner('everyone')}>全部團員</button>
+        </div>
+      )}
+
       <div className="card dark">
         <div className="grid3">
           <div><div className="small" style={{ color: 'var(--nav-muted)' }}>總投入</div><div className="num" style={{ fontSize: 20 }}>${total.toLocaleString()}</div></div>
@@ -88,7 +101,7 @@ export function GearPage() {
             <div key={g.id} className="list-row">
               <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0 }}>
                 <strong>{g.name}</strong>
-                <span className="small muted">{g.price != null ? `$${g.price.toLocaleString()}` : ''}{g.last_used ? `・上次 ${g.last_used.replaceAll('-', '/')}` : '・還沒用過'}</span>
+                <span className="small muted">{owner === 'everyone' && g.owner_name ? `${g.owner_name}・` : ''}{g.price != null ? `$${g.price.toLocaleString()}` : ''}{g.last_used ? `・上次 ${g.last_used.replaceAll('-', '/')}` : '・還沒用過'}</span>
               </div>
               {isIdle(g) && <span className="tag" style={{ background: 'var(--coral)' }}>考慮賣</span>}
               {g.seasonal && <span className="tag" style={{ background: 'var(--sky-soft)', color: 'var(--sky-ink)' }}>季節</span>}

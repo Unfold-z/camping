@@ -81,9 +81,16 @@ export interface Gear {
   sold_date: string | null;
   photo_path: string | null;
   note: string | null;
+  owner_id: string | null; // 裝備主人；朋友加入後各自管理自己的裝備
+}
+
+export interface CrewMember {
+  user_id: string;
+  display_name: string;
 }
 
 export interface GearUsage extends Gear {
+  owner_name: string | null;
   use_count: number;
   last_used: string | null;
   cost_per_use: number | null;
