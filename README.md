@@ -26,7 +26,9 @@ supabase/
 3. Authentication → URL Configuration：
    - Site URL 填 `https://<你的帳號>.github.io/camping/`
    - Redirect URLs 加上同一個網址，以及本機開發的 `http://localhost:5173/camping/`
-4. Project Settings → API，記下 Project URL 和 anon key
+4. Authentication → Sign In / Providers → Email：關掉 **Confirm email**（註冊後直接登入，不用收驗證信）
+5. Authentication → Email Templates → **Magic Link**：內文加上 `驗證碼：{{ .Token }}`（忘記密碼時用驗證碼登入）
+6. 專案頁上方的 **Connect**，記下 Project URL 和 publishable key（`sb_publishable_` 開頭）
 
 ### 2. 本機開發
 

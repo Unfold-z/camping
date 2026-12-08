@@ -1,4 +1,6 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { supabase } from '../lib/supabase';
 import { listTrips } from '../lib/api';
 import { useCrew } from '../lib/session';
 import { useAsync } from '../lib/useAsync';
@@ -37,6 +39,28 @@ export function TripsPage() {
         <span className="small muted">邀請另一半或朋友加入「{crew.name}」</span>
         <span className="num" style={{ fontSize: 22, letterSpacing: 2 }}>{crew.invite_code}</span>
       </div>
+      <PasswordCard />
+    </div>
+  );
+}
+
+/** 設定或修改密碼（用驗證碼登入的人，可以在這裡補設密碼） */
+function PasswordCard() {
+  const [pw, setPw] = useState('');
+  const [msg, setMsg] = useState<string | null>(null);
+  const save = async () => {
+    const { error } = await supabase.auth.updateUser({ password: pw });
+    setMsg(error ? error.message : '密碼已更新，下次可以直接用密碼登入');
+    if (!error) setPw('');
+  };
+  return (
+    <div className="card">
+      <label className="field">設定／修改密碼
+        <input type="password" minLength={6} autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} placeholder="至少 6 個字" />
+      </label>
+      <button className="btn ghost" style={{ border: '2px solid var(--line)' }} disabled={pw.length < 6} onClick={save}>儲存密碼</button>
+      {msg && <span className="small muted">{msg}</span>}
+      <button className="chip" style={{ alignSelf: 'flex-start', background: 'transparent', color: 'var(--muted)' }} onClick={() => supabase.auth.signOut()}>登出</button>
     </div>
   );
 }
