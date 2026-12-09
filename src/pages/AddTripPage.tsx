@@ -113,6 +113,10 @@ export function AddTripPage() {
     setPhotos(metas);
     const s = summarizePhotos(metas);
     if (s.position) setPosition(s.position);
+    else setError(
+      `這 ${s.total} 張照片讀不到位置。iPhone 選照片時，先點畫面上的「選項」，把「位置」打開再按完成；` +
+      '或改按「我在這裡」、直接搜尋營地名稱。日期已經帶入。',
+    );
     if (s.startDate) setStartDate(s.startDate);
     if (s.endDate) setEndDate(s.endDate === s.startDate ? addDays(s.startDate, 1) : s.endDate);
   };
