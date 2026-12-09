@@ -86,7 +86,7 @@ button { cursor: pointer; }
 .pin.visited { background: var(--green); color: #fff; }
 .pin.wish { background: #fff; border: 3px dashed var(--coral); color: var(--coral); }
 
-.hero { position: relative; height: 300px; background: #2E5E46; color: #fff; overflow: hidden; }
+.hero { position: relative; height: 220px; background: #2E5E46; color: #fff; overflow: hidden; }
 .hero img { width: 100%; height: 100%; object-fit: cover; }
 .hero .shade { position: absolute; inset: 0; background: linear-gradient(transparent 40%, rgba(16, 38, 28, .75)); }
 .hero .title { position: absolute; left: 20px; right: 20px; bottom: 40px; display: flex; flex-direction: column; gap: 6px; }

@@ -8,7 +8,7 @@
 
 ```
 src/
-  domain/      純計算邏輯（距離、縣市解析、徽章、照片 EXIF、天氣）← 之後做 Expo App 直接沿用
+  domain/      純計算邏輯（距離、縣市解析、徽章、天氣、日期）← 之後做 Expo App 直接沿用
   lib/         Supabase 存取（api.ts）、資料型別（types.ts）、登入狀態
   pages/       各畫面：地圖、紀錄列表、紀錄內頁、新增、徽章、裝備庫
   components/  導覽列、圖示、星星評分
@@ -42,7 +42,18 @@ npm test                     # 跑領域邏輯測試
 手機要測試定位、選照片的話，同一個 Wi-Fi 下執行 `npm run dev -- --host`，用手機開終端機顯示的網址。
 （iPhone 的定位需要 HTTPS，正式測試建議直接用 GitHub Pages 的網址。）
 
-### 3. 部署到 GitHub Pages
+### 3.（選用）Google 地圖搜尋營地
+
+沒設定時，搜尋營地會用 OpenStreetMap（免費但營地資料比較少）。要改用 Google 地圖：
+
+1. [Google Cloud Console](https://console.cloud.google.com/) 建立專案，綁定帳單帳戶（Text Search Pro 每月前 5,000 次免費，兩三個人用不會超過）
+2. APIs & Services → Library → 啟用 **Places API (New)**
+3. Credentials → Create credentials → API key，然後編輯這把金鑰：
+   - Application restrictions：**Websites**，加入 `https://unfold-z.github.io/*` 和 `http://localhost:5173/*`
+   - API restrictions：只勾 **Places API (New)**
+4. 在 GitHub Secrets 新增 `VITE_GOOGLE_MAPS_KEY`，重新部署
+
+### 4. 部署到 GitHub Pages
 
 1. 在 GitHub 建立 `camping` repo 並推上去
 2. Settings → Secrets and variables → Actions，新增 `VITE_SUPABASE_URL`、`VITE_SUPABASE_ANON_KEY`
@@ -51,7 +62,7 @@ npm test                     # 跑領域邏輯測試
 
 anon key 本來就會公開在前端，資料安全靠的是 RLS（只有團員看得到自己團的紀錄）。
 
-### 4. 放入現有裝備
+### 5. 放入現有裝備
 
 登入、建立露營團後，在「紀錄」頁下方可以看到邀請碼。把 `supabase/seed_gear.sql` 裡的 `你的邀請碼` 換掉，在 SQL Editor 執行。
 
@@ -60,13 +71,12 @@ anon key 本來就會公開在前端，資料安全靠的是 RLS（只有團員�
 | 規則 | 怎麼做 |
 |---|---|
 | 多人共用 | 一切掛在「露營團」底下，用邀請碼加入 |
-| 營地共用、座標固定 | `campsites` 所有人共用一份，座標在建立時就固定。新增紀錄時列出 3 公里內的營地（`nearby_campsites`）或用名稱搜尋（`search_campsites`），由使用者自己選，不自動判斷 |
+| 營地共用、座標固定 | `campsites` 所有人共用一份，座標在建立時就固定。新增紀錄時先找記錄過的營地（名稱或附近），找不到再用 Google 地圖搜尋，或自己在地圖上點位置 |
 | 縣市判斷 | 新增營地時呼叫一次 OpenStreetMap Nominatim 反查縣市鄉鎮，存進營地資料；之後不再查詢 |
 | 裝備連動 | 預設「每次全帶」，`trip_gear` 只記例外；`gear_usage` View 自動算次數、上次使用、每次成本 |
 | 盲評 | 直接查表只看得到自己的分數；`trip_ratings_visible()` 在團員都評完後才揭曉 |
 | 制霸地圖 | 依營地的縣市欄位，在 22 縣市格子上色，不需要縣市界圖資 |
 | 徽章 | 不存資料庫，由 `src/domain/badges.ts` 依紀錄即時計算 |
-| 照片 | Storage 私有 bucket `photos`，路徑 `<團 id>/<紀錄 id>/檔名`，只有團員能讀 |
 
 ## 下一步
 

@@ -1,6 +1,6 @@
 // 所有 Supabase 存取集中在這裡，畫面只呼叫這些函式
 import { supabase } from './supabase';
-import type { Campsite, Crew, CrewMember, Gear, GearUsage, TripPhoto, TripWithCampsite, VisibleRating, WishlistItem, WouldReturn } from './types';
+import type { Campsite, Crew, CrewMember, Gear, GearUsage, TripWithCampsite, VisibleRating, WishlistItem, WouldReturn } from './types';
 
 function must<T>(res: { data: T | null; error: { message: string } | null }): T {
   if (res.error) throw new Error(res.error.message);
@@ -45,6 +45,11 @@ export async function nearbyCampsites(lat: number, lng: number, radius = 3000): 
 /** 用名稱搜尋營地 */
 export async function searchCampsites(q: string, at?: { lat: number; lng: number }): Promise<CampsiteHit[]> {
   return must(await supabase.rpc('search_campsites', { p_query: q, p_lat: at?.lat ?? null, p_lng: at?.lng ?? null }));
+}
+
+/** 從 Google 選到的地點，如果已經有人建過，就直接用那個營地，避免重複 */
+export async function findCampsiteByGoogleUrl(url: string): Promise<Campsite | null> {
+  return must(await supabase.from('campsites').select('*').eq('google_url', url).limit(1).maybeSingle());
 }
 
 export async function getCampsite(id: string): Promise<Campsite> {
@@ -101,31 +106,6 @@ export async function tripMembers(tripId: string): Promise<string[]> {
 
 export async function saveTripMembers(tripId: string, userIds: string[]) {
   must(await supabase.from('trip_members').insert(userIds.map((user_id) => ({ trip_id: tripId, user_id }))));
-}
-
-// ---- 照片 ----
-export async function uploadPhoto(crewId: string, tripId: string, file: File, meta: { takenAt: Date | null; lat?: number; lng?: number }) {
-  const ext = file.name.split('.').pop() ?? 'jpg';
-  const path = `${crewId}/${tripId}/${crypto.randomUUID()}.${ext}`;
-  must(await supabase.storage.from('photos').upload(path, file, { contentType: file.type }));
-  must(
-    await supabase.from('trip_photos').insert({
-      trip_id: tripId,
-      storage_path: path,
-      taken_at: meta.takenAt?.toISOString() ?? null,
-      lat: meta.lat ?? null,
-      lng: meta.lng ?? null,
-    }),
-  );
-}
-
-export async function listPhotos(tripId: string): Promise<(TripPhoto & { url: string })[]> {
-  const photos = must<TripPhoto[]>(await supabase.from('trip_photos').select('*').eq('trip_id', tripId).order('taken_at'));
-  if (photos.length === 0) return [];
-  const signed = must<{ signedUrl: string | null }[]>(
-    await supabase.storage.from('photos').createSignedUrls(photos.map((p) => p.storage_path), 3600),
-  );
-  return photos.map((p, i) => ({ ...p, url: signed[i]?.signedUrl ?? '' }));
 }
 
 // ---- 裝備 ----

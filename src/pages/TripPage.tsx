@@ -1,5 +1,5 @@
 import { Link, useParams } from 'react-router-dom';
-import { getTrip, listGear, listMembers, listPhotos, rateTrip, tripGear, tripMembers, visibleRatings } from '../lib/api';
+import { getTrip, listGear, listMembers, rateTrip, tripGear, tripMembers, visibleRatings } from '../lib/api';
 import { useCrew, useSession } from '../lib/session';
 import { useAsync } from '../lib/useAsync';
 import { Icon } from '../components/Icon';
@@ -12,7 +12,6 @@ export function TripPage() {
   const crew = useCrew();
   const { session } = useSession();
   const trip = useAsync(() => getTrip(id), [id]);
-  const photos = useAsync(() => listPhotos(id), [id]);
   const ratings = useAsync(() => visibleRatings(id), [id]);
   const gear = useAsync(async () => {
     const [all, overrides, came] = await Promise.all([listGear(crew.id), tripGear(id), tripMembers(id)]);
@@ -35,17 +34,12 @@ export function TripPage() {
   const t = trip.data;
   const mine = ratings.data?.find((r) => r.user_id === session?.user.id);
   const revealed = ratings.data?.[0]?.revealed ?? false;
-  const cover = photos.data?.[0]?.url;
 
   return (
     <div>
       <div className="hero">
-        {cover && <img src={cover} alt="" />}
         <div className="shade" />
         <Link to="/" className="icon-btn" aria-label="返回地圖" style={{ position: 'absolute', top: 16, left: 16 }}><Icon name="back" /></Link>
-        {photos.data && photos.data.length > 0 && (
-          <span className="chip num" style={{ position: 'absolute', top: 24, right: 16, background: 'var(--ink)', color: '#fff' }}>{photos.data.length} 張</span>
-        )}
         <div className="title">
           {t.would_return && <span className="chip" style={{ alignSelf: 'flex-start', background: 'var(--sun)', fontWeight: 700 }}>{RETURN_LABEL[t.would_return]}</span>}
           <h1>{t.campsite.name}</h1>
@@ -97,12 +91,6 @@ export function TripPage() {
 
         {t.memory && (
           <div className="card"><strong>回憶</strong><p style={{ margin: 0, lineHeight: 1.6 }}>{t.memory}</p></div>
-        )}
-
-        {photos.data && photos.data.length > 1 && (
-          <div className="grid3">
-            {photos.data.slice(1).map((p) => <img key={p.id} src={p.url} alt="" style={{ width: '100%', aspectRatio: '1', objectFit: 'cover', borderRadius: 12 }} />)}
-          </div>
         )}
       </div>
     </div>
