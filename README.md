@@ -22,7 +22,7 @@ supabase/
 ### 1. Supabase
 
 1. 到 [supabase.com](https://supabase.com) 開一個新專案（跟記帳的分開）
-2. SQL Editor → 依序貼上 `supabase/migrations/` 裡的 0001、0002、0003 各執行一次
+2. SQL Editor → 依序貼上 `supabase/migrations/` 裡的 0001～0004 依序各執行一次
 3. Authentication → URL Configuration：
    - Site URL 填 `https://<你的帳號>.github.io/camping/`
    - Redirect URLs 加上同一個網址，以及本機開發的 `http://localhost:5173/camping/`
